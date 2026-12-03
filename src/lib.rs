@@ -1,7 +1,9 @@
 pub mod config;
 pub mod envfile;
+pub mod hardening;
 pub mod reference;
 pub mod resolver;
+pub mod worker;
 
 use anyhow::{Context, Result};
 use std::{fs, io::Write, path::Path};

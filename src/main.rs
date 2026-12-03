@@ -1,10 +1,9 @@
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
-use keepass::ChallengeResponseKey;
 use kpenv::{
     config, envfile,
-    reference::{contains_references, replace_references},
-    resolver::Resolver,
+    reference::{collect_references, replace_references},
+    worker::{self, ResolveRequest, Values},
     write_private,
 };
 use std::{
@@ -44,41 +43,33 @@ struct DatabaseOptions {
 }
 
 impl DatabaseOptions {
-    fn open(&self) -> Result<Resolver> {
+    fn resolve(&self, references: Vec<String>) -> Result<Values> {
+        if references.is_empty() {
+            return Ok(Values::new());
+        }
         let database = config::database(self.db.as_deref())?;
-        let challenge = self
-            .yubikey_slot
-            .map(|slot| -> Result<_> {
-                let device = ChallengeResponseKey::get_yubikey(self.yubikey_serial)
-                    .context("could not select YubiKey")?;
-                eprintln!(
-                    "Using YubiKey {} slot {slot}; touch the key if required.",
-                    device.serial_number
-                );
-                Ok(ChallengeResponseKey::YubikeyChallenge(
-                    device,
-                    slot.to_string(),
-                ))
-            })
-            .transpose()?;
-        let password = if self.no_password {
-            None
-        } else {
-            Some(Zeroizing::new(match std::env::var("KPENV_PASSWORD") {
-                Ok(value) => value,
-                Err(std::env::VarError::NotPresent) => {
-                    rpassword::prompt_password("Master password: ")?
-                }
-                Err(error) => return Err(error).context("KPENV_PASSWORD must be valid UTF-8"),
-            }))
-        };
         let key_file = self
             .key_file
             .as_deref()
             .map(config::expand_path)
             .transpose()?;
-        Resolver::open_with_factors(&database, password, key_file.as_deref(), challenge)
+        Ok(worker::resolve(ResolveRequest {
+            database,
+            key_file,
+            no_password: self.no_password,
+            yubikey_slot: self.yubikey_slot,
+            yubikey_serial: self.yubikey_serial,
+            references,
+        })?
+        .values)
     }
+}
+
+fn resolved_value(values: &Values, reference: &str) -> Result<String> {
+    values
+        .get(reference)
+        .map(|value| value.to_string())
+        .context("reference was not requested")
 }
 
 #[derive(Subcommand)]
@@ -123,7 +114,10 @@ fn execute(cli: Cli) -> Result<()> {
             reference,
         } => {
             kpenv::reference::Reference::parse(&reference)?;
-            let value = Zeroizing::new(database.open()?.resolve(&reference)?);
+            let values = database.resolve(vec![reference.clone()])?;
+            let value = values
+                .get(&reference)
+                .context("reference was not resolved")?;
             writeln!(io::stdout().lock(), "{}", value.as_str())?;
         }
         Action::Inject {
@@ -139,12 +133,10 @@ fn execute(cli: Cli) -> Result<()> {
                     text
                 }
             });
-            let result = Zeroizing::new(if contains_references(&text) {
-                let resolver = database.open()?;
-                replace_references(&text, |reference| resolver.resolve(reference))?
-            } else {
-                text.to_string()
-            });
+            let values = database.resolve(collect_references(&text))?;
+            let result = Zeroizing::new(replace_references(&text, |reference| {
+                resolved_value(&values, reference)
+            })?);
             if let Some(path) = output {
                 write_private(&path, result.as_bytes())?;
             } else {
@@ -159,26 +151,23 @@ fn execute(cli: Cli) -> Result<()> {
             let text =
                 Zeroizing::new(fs::read_to_string(env_file).context("could not read env file")?);
             let variables = envfile::parse(&text)?;
-            let resolver = variables
+            let references = variables
                 .iter()
-                .any(|(_, value)| contains_references(value))
-                .then(|| database.open())
-                .transpose()?;
+                .flat_map(|(_, value)| collect_references(value))
+                .collect();
+            let values = database.resolve(references)?;
             let mut child = Command::new(&command[0]);
             child.args(&command[1..]).env_remove("KPENV_PASSWORD");
             for (key, value) in variables {
-                let value = Zeroizing::new(match &resolver {
-                    Some(resolver) => {
-                        replace_references(&value, |reference| resolver.resolve(reference))?
-                    }
-                    None => value,
-                });
+                let value = Zeroizing::new(replace_references(&value, |reference| {
+                    resolved_value(&values, reference)
+                })?);
                 if value.contains('\0') {
                     bail!("resolved environment value contains a null byte")
                 }
                 child.env(key, value.as_str());
             }
-            drop(resolver);
+            drop(values);
             #[cfg(unix)]
             {
                 use std::os::unix::process::CommandExt;
@@ -214,6 +203,16 @@ fn execute(cli: Cli) -> Result<()> {
 }
 
 fn main() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == worker::INTERNAL_COMMAND)
+    {
+        if std::env::args_os().len() != 2 {
+            eprintln!("kpenv: resolver mode accepts input only through its private pipe");
+            std::process::exit(2);
+        }
+        std::process::exit(worker::entry());
+    }
     if let Err(error) = execute(Cli::parse()) {
         eprintln!("kpenv: {error:#}");
         std::process::exit(1);

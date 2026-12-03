@@ -4,7 +4,7 @@ Resolve `kp://` references directly from KeePass KDBX databases using [keepass-r
 
 ## Status
 
-The Rust core supports `read`, `inject`, `run`, database configuration, key files, and YubiKey challenge-response. The original Go implementation and browser experiment are preserved in `legacy/`. Each command unlocks the database independently.
+The Rust core supports `read`, `inject`, `run`, database configuration, key files, and YubiKey challenge-response. The original Go implementation and browser experiment are preserved in `legacy/`. Each command resolves its references in a temporary protected process running the same executable.
 
 ## Build
 
@@ -17,6 +17,8 @@ cargo clippy --all-targets --locked -- -D warnings
 ```
 
 The executable is `target/release/kpenv`.
+
+GitHub Actions also builds an optimized binary for each runner after its checks pass. Download it from **Actions → workflow run → Artifacts** as `kpenv-<OS>-<architecture>`. Each artifact contains a `.tar.gz` archive with `kpenv` (`kpenv.exe` on Windows); the archive preserves Unix executable permissions. Artifacts are retained for 30 days and are not signed or notarized. These are native builds for the runner's architecture, not universal binaries.
 
 ## Database and credentials
 
@@ -91,8 +93,34 @@ LOG_LEVEL=info
 
 On Unix, `run` replaces itself with the target process, preserving signal and exit behavior. Resolved values exist in the target process environment. Treat generated files and command output as secrets.
 
+## Memory protection
+
+Commands that need secrets start the same executable in the internal `__resolve` mode with private stdin/stdout pipes. That worker applies OS protections before reading the request or acquiring credentials. It opens the database once, resolves the requested batch, sends only those values, and terminates. The parent waits for termination before returning output or executing the target command. Commands with no references do not start a worker.
+
+The master password is prompted for inside the worker, directly from the terminal, without echo. It is never passed in arguments, included in the request protocol, or sent back to the parent. `KPENV_PASSWORD` is an exception to isolation from the parent: when supplied externally, the operating system already places it in the CLI's environment before either process starts. It is still removed from the target command's environment. Prefer the terminal prompt for local use.
+
+| Platform | Worker protections |
+| --- | --- |
+| macOS | Core size soft/hard limits set to zero and verified; `PT_DENY_ATTACH` rejects debugger attachment. |
+| Linux | Core size soft/hard limits set to zero and verified; `PR_SET_DUMPABLE=0` is applied and verified to restrict dumps and ptrace access. |
+| Windows | WER `NOHEAP` is set and verified; process DACL denies memory read/write, injection-related and permission-changing access to Everyone and Owner Rights. A detected existing debugger causes refusal. |
+
+Initialization fails closed if the required calls fail; there is no unprotected resolution fallback. macOS can terminate a worker that is already being traced when `PT_DENY_ATTACH` is applied. Protecting the worker does not require an agent, GUI, Apple signing identity, or modification of keepass-rs.
+
+`run` launches the target from the original parent process, not from the protected worker. The target therefore retains the parent's resource limits and normal debugging behavior. The protected process never executes user commands. It handles one request, retains no session, and exits even after a resolution error. The parent kills and reaps it if pipe handling fails.
+
+The protocol accepts up to 256 unique references, limits frames to 1 MiB, rejects unknown fields, and verifies that the returned keys exactly match the requested batch. No values are returned for a failed batch. Protocol buffers, returned values, and template substitution buffers use `Zeroizing` where owned by kpenv.
+
 ## Security scope
 
-The password buffer owned by the application uses `Zeroizing`; the library controls its own allocations. This does not guarantee that all secret copies are erased. The database is opened once per command and remains in memory only for resolution. This version has no background agent, Quick Unlock, or persistent credentials.
+These protections reduce memory exposure; they do not encrypt all process memory or guarantee protection against administrators, root, kernel access, or an already compromised executable. Windows DACLs do not revoke handles that were opened before the restriction, and privileged debuggers can bypass ordinary access controls. WER `NOHEAP` limits ordinary heap collection; it does not disable every crash dump mechanism, local dump policy, stack capture, or administrator-directed dump. Windows is not equivalent to the Unix dump controls.
 
-Tests generate disposable encrypted databases and cover passwords, key files, challenge-response, references, command execution, output permissions, configuration, and credential exclusion from child environments. They do not use personal databases or USB hardware. Physical YubiKey access requires manual verification.
+The decrypted database and credential processing are confined to the worker in the CLI flow. Requested values necessarily exist in the parent and in the target process environment or output. Those processes are not hardened by this change. The low-level `Resolver` library API does not independently isolate or harden its caller.
+
+The password buffer uses `Zeroizing`, and keepass-rs protects some of its allocations. The library, standard library, and OS can make additional copies that kpenv cannot erase. This implementation does not provide locked memory, complete zeroization, or a long-lived encrypted session. It has no background agent or Quick Unlock.
+
+## Validation
+
+Tests generate disposable encrypted databases and cover passwords, key files, challenge-response, batch resolution, private output permissions, stdin templates, worker initialization, protocol limits, error handling, and exclusion of `KPENV_PASSWORD` from target environments. Unix tests verify that a nonzero caller core limit is preserved in the target when the inherited hard limit permits it. They do not use personal databases or USB hardware.
+
+The GitHub Actions matrix runs the full native build, tests, formatting and Clippy checks on macOS, Linux and Windows. Cross-compiling a protection module is a compilation check only; it does not establish native security behavior. Physical YubiKey access still requires manual verification.

@@ -70,7 +70,7 @@ pub fn replace_references(
     text: &str,
     mut resolve: impl FnMut(&str) -> Result<String>,
 ) -> Result<String> {
-    let mut output = String::with_capacity(text.len());
+    let mut output = zeroize::Zeroizing::new(String::with_capacity(text.len()));
     let mut end = 0;
     for matched in REFERENCES.find_iter(text) {
         output.push_str(&text[end..matched.start()]);
@@ -79,9 +79,24 @@ pub fn replace_references(
             .trim_start_matches("{{")
             .trim_end_matches("}}")
             .trim();
-        output.push_str(&resolve(reference)?);
+        let value = zeroize::Zeroizing::new(resolve(reference)?);
+        output.push_str(&value);
         end = matched.end();
     }
     output.push_str(&text[end..]);
-    Ok(output)
+    Ok(std::mem::take(&mut *output))
+}
+
+pub fn collect_references(text: &str) -> Vec<String> {
+    REFERENCES
+        .find_iter(text)
+        .map(|matched| {
+            matched
+                .as_str()
+                .trim_start_matches("{{")
+                .trim_end_matches("}}")
+                .trim()
+                .to_owned()
+        })
+        .collect()
 }
