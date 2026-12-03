@@ -32,6 +32,16 @@ fn sid(text: &str) -> Result<LocalAllocation> {
     Ok(LocalAllocation(result))
 }
 
+fn initial_wer_flags(status: i32, flags: u32) -> Result<u32> {
+    const SETTINGS_NOT_FOUND: i32 = 0x80070490u32 as i32;
+    match status {
+        // A new process may not have initialized its WER settings yet.
+        SETTINGS_NOT_FOUND => Ok(0),
+        status if status >= 0 => Ok(flags),
+        _ => bail!("could not read worker WER settings (HRESULT {status:#x})"),
+    }
+}
+
 pub(super) fn apply() -> Result<ProtectionReport> {
     // Existing debugger handles cannot be revoked by changing a DACL.
     if unsafe { IsDebuggerPresent() } != 0 {
@@ -41,9 +51,7 @@ pub(super) fn apply() -> Result<ProtectionReport> {
     let mut flags = 0;
     // Preserve existing reporting settings while requesting no heap collection.
     let status = unsafe { WerGetFlags(process, &mut flags) };
-    if status < 0 {
-        bail!("could not read worker WER settings (HRESULT {status:#x})")
-    }
+    let flags = initial_wer_flags(status, flags)?;
     let status = unsafe { WerSetFlags(flags | WER_FAULT_REPORTING_FLAG_NOHEAP) };
     if status < 0 {
         bail!("could not exclude the worker heap from WER reports (HRESULT {status:#x})")
@@ -134,4 +142,16 @@ pub(super) fn apply() -> Result<ProtectionReport> {
         dumps: DumpProtection::WerHeapExcluded,
         process: ProcessProtection::RestrictedDacl,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initial_wer_settings_preserve_flags_and_reject_other_errors() {
+        assert_eq!(initial_wer_flags(0, 0x10).unwrap(), 0x10);
+        assert_eq!(initial_wer_flags(0x80070490u32 as i32, 0x10).unwrap(), 0);
+        assert!(initial_wer_flags(0x80070005u32 as i32, 0).is_err());
+    }
 }
