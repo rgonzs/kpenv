@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kpenv Android · Diseño de estados y mensajes</title>
+<style>
+:root{--bg:#fff;--fg:#1E1919;--mute:#615B58;--line:#E5E2DE;--card:#F7F5F2;--card2:#FAF9F7;--pri:#0061FE;--onpri:#fff;--tint:#EAF1FF;--tintfg:#004DC8;
+--ok:#0B7A4B;--okbg:#E4F4EB;--err:#B3261E;--errbg:#FCE9E7;--warn:#8A5300;--warnbg:#FFF1D6;--sec:#5B3FC4;--secbg:#EFEBFC;--page:#ECE9E5}
+.dark{--bg:#171414;--fg:#F7F5F2;--mute:#C5BFB9;--line:#48413D;--card:#292524;--card2:#211D1B;--pri:#91BAFF;--onpri:#002D78;--tint:#172F54;--tintfg:#ABC9FF;
+--ok:#6FD3A0;--okbg:#12301F;--err:#FFB4AB;--errbg:#3B1815;--warn:#FFC766;--warnbg:#3A2A08;--sec:#C9BBFF;--secbg:#2B2347;--page:#0E0C0C}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--fg);font:15px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:28px;margin:0 0 6px}h2{font-size:20px;margin:48px 0 4px}h2+p{margin:0 0 18px;color:var(--mute);max-width:760px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.sub{color:var(--mute);max-width:760px;margin:0}
+button.t{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--fg);padding:8px 14px;border-radius:6px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:28px 22px}
+.cell figcaption{font-size:13px;margin:10px 4px 0;color:var(--mute)}.cell figcaption b{color:var(--fg);display:block;font-size:14px}
+figure{margin:0}
+.phone{width:300px;height:600px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 8px 28px rgba(0,0,0,.12);position:relative}
+.sb{height:26px;display:flex;justify-content:space-between;padding:6px 18px 0;font-size:11px;color:var(--mute)}
+.scr{flex:1;overflow:hidden;padding:10px 18px 14px;display:flex;flex-direction:column;gap:12px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:17px}
+.logo{width:26px;height:26px;background:var(--pri);color:var(--onpri);border-radius:3px;display:grid;place-items:center}
+.nav{display:flex;border-top:1px solid var(--line);padding:8px 0 10px;font-size:11px;color:var(--mute)}
+.nav div{flex:1;text-align:center}.nav .on{color:var(--pri);font-weight:600}.nav svg{display:block;margin:0 auto 2px}
+svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.card{border:1px solid var(--line);border-radius:8px;padding:16px;background:var(--card);display:flex;flex-direction:column;gap:10px}
+.card.plain{background:var(--bg)}
+.res{flex:1;display:flex;flex-direction:column;gap:12px;justify-content:center}
+.badge{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;margin:0 auto}
+.badge svg{width:32px;height:32px;stroke-width:2}
+.k-ok .badge{background:var(--okbg);color:var(--ok)}.k-err .badge{background:var(--errbg);color:var(--err)}
+.k-warn .badge{background:var(--warnbg);color:var(--warn)}.k-info .badge{background:var(--tint);color:var(--tintfg)}
+.k-sec .badge{background:var(--secbg);color:var(--sec)}.k-mute .badge{background:var(--card);color:var(--mute);border:1px solid var(--line)}
+.res h3{font-size:21px;line-height:1.2;margin:4px 0 0;text-align:center}.res p{margin:0;text-align:center;color:var(--mute);font-size:14px}
+.meta{border:1px solid var(--line);border-radius:8px;font-size:13px;overflow:hidden}
+.meta div{display:flex;justify-content:space-between;gap:10px;padding:8px 12px}.meta div+div{border-top:1px solid var(--line)}.meta span:first-child{color:var(--mute)}
+.btn{display:block;text-align:center;padding:13px;border-radius:6px;font-weight:600;background:var(--pri);color:var(--onpri);font-size:15px}
+.btn.o{background:transparent;color:var(--pri);border:1px solid var(--line)}.btn.d{background:var(--err);color:var(--bg)}.btn.g{background:transparent;color:var(--pri)}
+.btn.off{opacity:.45}
+.note{display:flex;gap:10px;border-radius:8px;padding:11px 12px;font-size:13px;align-items:flex-start}
+.note svg{width:20px;height:20px;flex:none;margin-top:1px}
+.note.ok{background:var(--okbg);color:var(--ok)}.note.err{background:var(--errbg);color:var(--err)}.note.warn{background:var(--warnbg);color:var(--warn)}.note.info{background:var(--tint);color:var(--tintfg)}
+.note b{display:block;color:inherit}.note span{color:var(--fg);opacity:.85}
+.ring{width:96px;height:96px;margin:0 auto;position:relative}.ring svg{width:96px;height:96px;stroke-width:6;transform:rotate(-90deg)}
+.ring .n{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.ring .n>div{display:flex;align-items:baseline;justify-content:center;gap:2px;line-height:1}.ring small{font-size:15px;font-weight:600;color:var(--mute)}
+.ttl{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.big{font-size:22px;font-weight:700;line-height:1.2}
+.field{border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:14px;color:var(--mute)}
+.field.bad{border:2px solid var(--err);padding:9px 11px}.help{font-size:12px;color:var(--err);margin-top:-6px}
+.snack{position:absolute;left:12px;right:12px;bottom:70px;background:#1E1919;color:#F7F5F2;border-radius:6px;padding:12px 14px;font-size:13px;display:flex;justify-content:space-between;gap:12px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.dark .snack{background:#F7F5F2;color:#1E1919}.snack b{color:#91BAFF}.dark .snack b{color:#0061FE}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:22px}
+.dlg{background:var(--bg);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:12px;width:100%}.dlg h4{margin:0;font-size:18px}.dlg p{margin:0;font-size:14px;color:var(--mute)}
+.acts{display:flex;justify-content:flex-end;gap:16px;font-weight:600;color:var(--pri)}.acts .d{color:var(--err)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg);border-radius:20px 20px 0 0;padding:20px 20px 24px;display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center}
+.fp{width:56px;height:56px;border-radius:50%;background:var(--tint);color:var(--tintfg);display:grid;place-items:center}.fp svg{width:30px;height:30px}
+.pulse{position:relative}.pulse:after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--pri);opacity:.4}
+.prog{height:4px;border-radius:2px;background:var(--line);overflow:hidden}.prog i{display:block;height:100%;width:55%;background:var(--pri)}
+.steps{display:flex;flex-direction:column;gap:10px;font-size:14px}.steps div{display:flex;gap:10px;align-items:center}
+.dot{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:11px}
+.dot.done{background:var(--ok);color:var(--bg)}.dot.now{border:2px solid var(--pri)}.dot.wait{border:2px solid var(--line)}
+.dot svg{width:12px;height:12px;stroke-width:3}.steps .w{color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:var(--card);font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+td.old{color:var(--mute)}td.new b{display:block}.tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:10px}
+.tag.ok{background:var(--okbg);color:var(--ok)}.tag.err{background:var(--errbg);color:var(--err)}.tag.warn{background:var(--warnbg);color:var(--warn)}.tag.info{background:var(--tint);color:var(--tintfg)}.tag.sec{background:var(--secbg);color:var(--sec)}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.rules .card{background:var(--bg)}.rules h4{margin:0;font-size:15px}.rules p,.rules ul{margin:0;font-size:13.5px;color:var(--mute);padding-left:0;list-style:none}
+.rules li{margin:3px 0}
+code{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:var(--card);padding:1px 5px;border-radius:3px}
+</style></head><body><div class="wrap" id="app">
+<div class="top"><div><h1>kpenv Android · Estados y mensajes</h1>
+<p class="sub">Propuesta de diseño (solo mockups, sin código). Reemplaza el actual cuadro único de <code>status</code> por un sistema con gravedad, icono, causa, qué pasó con la contraseña y qué hacer después.</p></div>
+<button class="t" id="theme">Cambiar a modo oscuro</button></div>
+<div id="out"></div></div>
+<script>
+const P={
+check:'<path d="M5 12l5 5 9-10"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+shield:'<path d="M12 2l9 4-1 8c-1 4-5 7-8 8-3-1-7-4-8-8L3 6z"/><path d="M8 12l3 3 5-6"/>',
+shieldx:'<path d="M12 2l9 4-1 8c-1 4-5 7-8 8-3-1-7-4-8-8L3 6z"/><path d="M9 9l6 6M15 9l-6 6"/>',
+lock:'<rect x="5" y="10" width="14" height="11"/><path d="M7 10V7a5 5 0 0110 0v3M12 14v3"/>',
+pc:'<rect x="3" y="4" width="18" height="12"/><path d="M12 16v5M7 21h10"/>',
+wifi:'<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.5" r=".8"/>',
+wifix:'<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><path d="M4 4l16 16"/>',
+qr:'<path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 7h3v3H7zM14 7h3v3h-3zM7 14h3v3H7z"/>',
+fp:'<path d="M6 10a6 6 0 0112 0v2M4 14c0-1 0-2 .3-3M8 20c1-2 1-4 1-6a3 3 0 016 0c0 3 0 5-1 7M12 12v3M19 12c.3 3 .2 6-1 9"/>',
+warn:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+home:'<path d="M3 10l9-7 9 7M5 9v12h5v-6h4v6h5V9"/>',refresh:'<path d="M20 10A8 8 0 006 6M20 4v6h-6M4 14a8 8 0 0014 4M4 20v-6h6"/>',
+send:'<path d="M3 11l18-8-8 18-2-8z"/>',key:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>'};
+const I=(n)=>`<svg viewBox="0 0 24 24">${P[n]}</svg>`;
+const brand=(r='')=>`<div style="display:flex;justify-content:space-between;align-items:center"><div class="brand"><div class="logo">${I('lock')}</div>kpenv</div>${r}</div>`;
+const nav=(on=0)=>`<div class="nav">${['home:Inicio','lock:Bóvedas','pc:Equipos'].map((s,i)=>{const[a,b]=s.split(':');return`<div class="${i==on?'on':''}">${I(a)}${b}</div>`}).join('')}</div>`;
+const ph=(body,{n=true,on=0,over='',time='9:41'}={})=>`<div class="phone"><div class="sb"><span>${time}</span><span>▮▮▮</span></div><div class="scr">${body}</div>${n?nav(on):''}${over}</div>`;
+const res=(k,ic,t,p,{meta,note,btns=[]}={})=>`<div class="res k-${k}"><div class="badge">${I(ic)}</div><h3>${t}</h3><p>${p}</p>${meta?`<div class="meta">${meta.map(([a,b])=>`<div><span>${a}</span><span>${b}</span></div>`).join('')}</div>`:''}${note?`<div class="note ${note[0]}">${I(note[1])}<div><b>${note[2]}</b><span>${note[3]}</span></div></div>`:''}</div>${btns.map(([c,t])=>`<div class="btn ${c}">${t}</div>`).join('')}`;
+const ring=(s,total,color)=>{const c=2*Math.PI*42,off=c*(1-s/total);return`<div class="ring"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="42" style="stroke:var(--line)"/><circle cx="48" cy="48" r="42" style="stroke:${color};stroke-dasharray:${c};stroke-dashoffset:${off}"/></svg><div class="n"><div>${s}<small>s</small></div></div></div>`};
+const meta1=[['Bóveda','Finanzas'],['Equipo','PC-Oficina'],['Hora','9:41 · hoy']];
+const sections=[
+{t:'1 · Solicitud de desbloqueo',d:'La decisión crítica. Cuenta atrás visual (anillo), contexto completo de qué se envía y a quién, y el tiempo restante cambia de color y de tono cuando quedan 10 s.',
+ f:[
+ ['Solicitud verificada','Normal. Identidad del PC verificada mostrada como dato, no como texto corrido.',ph(brand()+`<div class="ttl">Solicitud verificada</div><div class="card plain" style="gap:12px"><div class="big">Finanzas</div><div class="meta" style="font-size:13px"><div><span>Equipo</span><span>PC-Oficina ✓</span></div><div><span>Acción</span><span>Enviar contraseña</span></div><div><span>Uso</span><span>Un solo uso</span></div></div>${ring(42,60,'var(--pri)')}</div><div class="btn">Aprobar con huella</div><div class="btn o">Rechazar</div>`,{on:0})],
+ ['Quedan pocos segundos','≤10 s: anillo y número en ámbar, aviso accesible (anuncio TalkBack), el botón principal sigue activo.',ph(brand()+`<div class="ttl">Solicitud verificada</div><div class="card plain" style="gap:12px"><div class="big">Finanzas</div><div class="note warn">${I('clock')}<div><b>Se vence en pocos segundos</b><span>Aprueba ahora o pide otra solicitud en el PC.</span></div></div>${ring(7,60,'var(--warn)')}</div><div class="btn">Aprobar con huella</div><div class="btn o">Rechazar</div>`,{on:0})],
+ ['Confirmar con huella','Hoja biométrica del sistema con título y subtítulo de contexto (hoy solo dice «Autorizar envío de contraseña»).',ph(brand()+`<div class="card plain"><div class="big">Finanzas</div><div class="meta"><div><span>Equipo</span><span>PC-Oficina</span></div></div></div>`,{n:false,over:`<div class="scrim" style="align-items:end;padding:0"><div class="sheet"><div class="big" style="font-size:18px">Enviar contraseña de Finanzas</div><p style="margin:0;font-size:13px;color:var(--mute)">PC-Oficina · se vence en 38 s</p><div class="fp pulse">${I('fp')}</div><div style="font-size:13px;color:var(--mute)">Toca el sensor de huella</div><div class="acts" style="width:100%;justify-content:center"><span>Cancelar</span></div></div></div>`})],
+ ['Entregando','Progreso por pasos: el usuario sabe en qué punto está y que no debe salir de la app.',ph(brand()+res('info','send','Enviando a PC-Oficina','No cierres la app. Esto toma unos segundos.')+`<div class="steps" style="margin-bottom:6px"><div><span class="dot done">${I('check')}</span>Huella verificada</div><div><span class="dot now"></span>Enviando por la red local…</div><div class="w"><span class="dot wait"></span>Esperando confirmación del PC</div></div><div class="prog"><i></i></div>`,{n:false})]
+ ]},
+{t:'2 · Resultados finales',d:'Pantalla de resultado propia (no un texto en el cuadro azul). Cada una responde: qué pasó · qué pasó con la contraseña · qué hacer ahora. Los colores nunca son el único indicador: siempre icono + título.',
+ f:[
+ ['Aprobada y entregada','Éxito. Cierre automático opcional a los 4 s; se conserva en «Actividad reciente».',ph(brand()+res('ok','check','Contraseña entregada','PC-Oficina recibió la contraseña de Finanzas. La bóveda debería abrirse en unos segundos.',{meta:meta1})+`<div class="btn">Listo</div>`,{n:false})],
+ ['Rechazada por ti','Neutral (no es un error). Confirma que no se envió nada.',ph(brand()+res('mute','x','Solicitud rechazada','No se envió ninguna contraseña. El PC mostrará que la solicitud fue rechazada.',{meta:meta1,note:['info','info','¿No fuiste tú?','Si no iniciaste este desbloqueo, revisa el PC o revoca su autorización en Equipos.']})+`<div class="btn">Listo</div>`,{n:false})],
+ ['Vencida','Ámbar: recuperable. Explica por qué (límite de 60 s) y da el paso siguiente en el PC.',ph(brand()+res('warn','clock','La solicitud venció','Pasaron más de 60 segundos sin respuesta. No se envió ninguna contraseña.',{meta:meta1,note:['info','info','Qué hacer','Vuelve a pedir el desbloqueo en el PC y aprueba antes de que el anillo se acabe.']})+`<div class="btn">Entendido</div>`,{n:false})],
+ ['Entrega no confirmada','El caso más delicado: puede haberse enviado. Advierte, no tranquiliza en falso, y ofrece verificar en el PC.',ph(brand()+res('warn','warn','No pudimos confirmar la entrega','Perdimos la conexión antes de recibir respuesta del PC. La contraseña no se reenvía automáticamente.',{note:['warn','warn','Comprueba en el PC','Si la bóveda ya se abrió, no hagas nada. Si no, pide una solicitud nueva.']})+`<div class="btn">Entendido</div><div class="btn g">Ver ayuda de red</div>`,{n:false})]
+ ]},
+{t:'3 · Errores de conexión y verificación',d:'Hoy un único mensaje («No se pudo completar la conexión autenticada…») cubre red, caducidad, huella del PC distinta y revocación. Se separan por causa, y los de seguridad usan un tono propio (violeta) para distinguirlos de fallos de red.',
+ f:[
+ ['No se alcanza el PC','Causa probable + 3 comprobaciones concretas. Reintentar solo si la solicitud sigue vigente.',ph(brand()+res('err','wifix','No se pudo conectar con el PC','Tu teléfono y PC-Oficina deben estar en la misma red Wi‑Fi.',{note:['info','info','Comprueba','• Wi‑Fi sin «aislamiento de clientes»<br>• VPN desactivada en ambos<br>• kpenv abierto en el PC']})+`<div class="btn">Reintentar</div><div class="btn o">Escanear QR</div>`,{n:false})],
+ ['Identidad del PC no coincide','Seguridad. Lenguaje claro, sin jerga («pin», «SPKI»); no ofrece «continuar de todos modos».',ph(brand()+res('sec','shieldx','Este equipo no es el que emparejaste','La conexión se bloqueó porque la identidad del PC cambió o es otro equipo.',{note:['warn','warn','No hay nada enviado','Si reinstalaste kpenv en el PC, elimina su autorización y vuelve a emparejarlo.']})+`<div class="btn">Ir a Equipos</div><div class="btn g">Cerrar</div>`,{n:false})],
+ ['Computadora no autorizada','Antes: «Computadora no autorizada.» sin salida.',ph(brand()+res('err','pc','Este PC no está emparejado','Solo los equipos que emparejaste pueden pedir contraseñas.',{})+`<div class="btn">Emparejar este PC</div><div class="btn g">Cancelar</div>`,{n:false})],
+ ['Sin contraseña registrada','Antes: «No hay contraseña registrada para esta bóveda.» (y se rechaza sola). Ahora lleva a registrar.',ph(brand()+res('info','key','Falta registrar «Finanzas»','PC-Oficina pidió esta bóveda, pero aquí no hay contraseña guardada. Se avisó al PC.',{})+`<div class="btn">Escanear QR de registro</div><div class="btn g">Ahora no</div>`,{n:false})]
+ ]},
+{t:'4 · Huella y credencial',d:'Mensajes de BiometricPrompt traducidos por código de error (hoy todos caen en «Autenticación cancelada o no disponible»). La cancelación voluntaria no debe sentirse como un error.',
+ f:[
+ ['Huella no reconocida','Inline, en la solicitud. Sin salir de pantalla; el contador sigue.',ph(brand()+`<div class="ttl">Solicitud verificada</div><div class="card plain" style="gap:12px"><div class="big">Finanzas</div><div class="note err">${I('fp')}<div><b>No reconocimos tu huella</b><span>Inténtalo de nuevo. Te quedan 2 intentos antes del bloqueo.</span></div></div>${ring(31,60,'var(--pri)')}</div><div class="btn">Reintentar con huella</div><div class="btn o">Rechazar</div>`)],
+ ['Cancelaste la huella','Neutral, inline: la solicitud sigue viva (hoy se rechaza y se pierde).',ph(brand()+`<div class="ttl">Solicitud verificada</div><div class="card plain" style="gap:12px"><div class="big">Finanzas</div><div class="note info">${I('info')}<div><b>No se envió nada</b><span>Cancelaste la verificación. Aún puedes aprobar.</span></div></div>${ring(24,60,'var(--pri)')}</div><div class="btn">Aprobar con huella</div><div class="btn o">Rechazar</div>`)],
+ ['Bloqueo temporal','Tras demasiados intentos: indica cuánto esperar y alternativa en el PC.',ph(brand()+res('warn','lock','Huella bloqueada por 30 s','Demasiados intentos fallidos. Espera o usa el desbloqueo manual en el PC.',{})+`<div class="btn off">Reintentar en 30 s</div><div class="btn o">Rechazar solicitud</div>`,{n:false})],
+ ['Biometría cambió','Diálogo existente, reescrito: dice qué se conserva, qué se pierde y por qué.',ph(brand()+`<div class="card plain"><div class="big">Bóvedas</div></div>`,{on:1,over:`<div class="scrim"><div class="dlg"><div class="badge" style="background:var(--warnbg);color:var(--warn);margin:0;width:48px;height:48px">${I('fp')}</div><h4>Cambió tu huella o bloqueo de pantalla</h4><p>Por seguridad, Android invalidó la contraseña guardada de <b>Finanzas</b>. Tu archivo KDBX y el emparejamiento no se tocaron.</p><p>Elimina el registro y vuelve a escanear su QR para guardarla de nuevo.</p><div class="acts"><span>Más tarde</span><span class="d">Eliminar registro</span></div></div></div>`})]
+ ]},
+{t:'5 · Emparejar y registrar',d:'Flujos de una sola vez. El estado «esperando confirmación en el PC» necesita su propia pantalla (hoy es una línea de texto) y los resultados reutilizan el mismo componente.',
+ f:[
+ ['Esperando confirmación','Muestra el código/etiqueta a comparar y permite cancelar.',ph(brand()+res('info','pc','Confirma en la terminal del PC','Tu teléfono «Pixel 8» pidió emparejarse. Acepta en el PC para continuar.',{})+`<div class="prog"><i></i></div><div class="btn o">Cancelar emparejamiento</div>`,{n:false})],
+ ['PC emparejado','Éxito con siguiente paso explícito.',ph(brand()+res('ok','check','PC-Oficina emparejado','Ahora registra una bóveda escaneando su QR de registro.',{})+`<div class="btn">Escanear QR de bóveda</div><div class="btn g">Más tarde</div>`,{n:false})],
+ ['Registrar con error','Error de campo junto al campo; texto de ayuda en vez de «Hay otra operación pendiente».',ph(brand()+`<div class="card plain"><div class="ttl">Registrar bóveda</div><div class="big">Finanzas</div><div class="field bad">Contraseña de la bóveda</div><div class="help">Escribe la contraseña del KDBX para guardarla.</div><div class="btn">Guardar con huella</div><div class="btn g">Cancelar registro</div></div>`,{on:0})],
+ ['QR inválido / cámara','Banner persistente sobre las acciones, con acción directa (hoy: texto en cuadro azul).',ph(brand()+`<div class="big" style="font-size:26px">Tú tienes la llave.</div><div class="note err">${I('qr')}<div><b>No reconocemos este QR</b><span>Debe ser un QR generado por kpenv. Si cambió la versión, actualiza la app.</span></div></div><div class="btn">Escanear otro QR</div><div class="btn o">Pegar contenido del QR</div>`,{on:0})]
+ ]},
+{t:'6 · Búsqueda en la red y avisos breves',d:'Estados de descubrimiento con icono y acción; las confirmaciones no críticas se vuelven snackbar con «Deshacer» cuando aplica (no sustituyen al estado de pantalla).',
+ f:[
+ ['Buscando','Indicador y texto corto; no bloquea el resto.',ph(brand()+`<div class="big" style="font-size:26px">Solicitudes en la red</div><div class="card plain" style="align-items:center;text-align:center"><div class="prog" style="width:100%"><i></i></div><b>Buscando en tu red Wi‑Fi…</b><span style="font-size:13px;color:var(--mute)">Mantén abierta la app mientras pides el desbloqueo en el PC.</span></div>`)],
+ ['Sin solicitudes / sin permiso de red','Vacío accionable en lugar de tres líneas seguidas.',ph(brand()+`<div class="big" style="font-size:26px">Solicitudes en la red</div><div class="card plain" style="align-items:center;text-align:center">${I('wifix')}<b>No encontramos solicitudes</b><span style="font-size:13px;color:var(--mute)">¿PC y teléfono en la misma red? Si el router bloquea la búsqueda, usa el QR.</span><div class="btn" style="width:100%">Buscar de nuevo</div></div><div class="btn o">Escanear QR</div>`)],
+ ['Snackbar: éxito / info','Para acciones secundarias (credencial eliminada, autorización local eliminada).',ph(brand()+`<div class="big">Bóvedas</div><div class="card plain"><b>Finanzas</b><span style="color:var(--mute);font-size:13px">PC-Oficina</span></div>`,{on:1,over:`<div class="snack"><span>Registro de «Finanzas» eliminado.</span><b>Escanear QR</b></div>`})],
+ ['Confirmación destructiva','Nombra el objeto y la consecuencia real; botón rojo con verbo concreto.',ph(brand()+`<div class="card plain"><b>Equipos</b></div>`,{on:2,over:`<div class="scrim"><div class="dlg"><h4>¿Eliminar PC-Oficina?</h4><p>Dejará de poder pedir contraseñas y se borrarán 2 contraseñas guardadas aquí. Tus archivos KDBX no cambian.</p><p>Revoca también este teléfono desde el PC.</p><div class="acts"><span>Cancelar</span><span class="d">Eliminar equipo</span></div></div></div>`})]
+ ]}];
+const out=document.getElementById('out');
+out.innerHTML=sections.map(s=>`<h2>${s.t}</h2><p>${s.d}</p><div class="grid">${s.f.map(([t,d,h])=>`<figure class="cell">${h}<figcaption><b>${t}</b>${d}</figcaption></figure>`).join('')}</div>`).join('')+
+`<h2>7 · Catálogo de mensajes</h2><p>Antes → después. Estructura de cada mensaje: <b>Título</b> (qué pasó, ≤ 6 palabras) · <b>Cuerpo</b> (causa y estado de la contraseña) · <b>Acción</b> (verbo concreto).</p>
+<table><tr><th>Situación</th><th>Tipo</th><th>Hoy</th><th>Propuesto</th></tr>
+${[
+['Aprobada','ok','«Contraseña entregada al PC.»','<b>Contraseña entregada</b>PC-Oficina recibió la contraseña de Finanzas. · [Listo]'],
+['Rechazada','info','«Solicitud rechazada.»','<b>Solicitud rechazada</b>No se envió ninguna contraseña. ¿No fuiste tú? Revisa el PC.'],
+['Vencida (reloj local)','warn','«Solicitud vencida. Usa el desbloqueo manual en el PC.»','<b>La solicitud venció</b>Pasaron más de 60 s sin respuesta. No se envió nada. · [Entendido]'],
+['Entrega sin ack','warn','«Entrega no confirmada. No se reenvió la contraseña.»','<b>No pudimos confirmar la entrega</b>Comprueba en el PC si la bóveda se abrió; si no, pide otra solicitud.'],
+['Fallo genérico de conexión','err','«No se pudo completar la conexión autenticada. La solicitud puede haber vencido; comprueba la red o usa el QR.»','<b>No se pudo conectar con el PC</b>Misma red Wi‑Fi, sin VPN, kpenv abierto en el PC. · [Reintentar] [Escanear QR]'],
+['Identidad TLS no coincide','sec','(cae en el fallo genérico)','<b>Este equipo no es el que emparejaste</b>Conexión bloqueada por seguridad. No se envió nada. · [Ir a Equipos]'],
+['PC no emparejado (QR de desbloqueo)','err','«Computadora no autorizada.»','<b>Este PC no está emparejado</b>Solo los equipos emparejados pueden pedir contraseñas. · [Emparejar este PC]'],
+['QR de registro de PC desconocido','err','«Primero empareja esta computadora.»','<b>Primero empareja este PC</b>Escanea el QR de emparejamiento y luego el de registro. · [Escanear QR]'],
+['QR inválido','err','«QR inválido o versión no compatible.»','<b>No reconocemos este QR</b>Debe ser generado por kpenv. Si cambió la versión, actualiza la app.'],
+['Sin credencial local','info','«No hay contraseña registrada para esta bóveda.»','<b>Falta registrar «Finanzas»</b>Se avisó al PC. · [Escanear QR de registro]'],
+['Huella no reconocida','err','«La operación protegida no pudo completarse.»','<b>No reconocimos tu huella</b>Inténtalo de nuevo. Te quedan N intentos.'],
+['Huella cancelada','info','«Autenticación cancelada o no disponible.» (rechaza la solicitud)','<b>No se envió nada</b>Cancelaste la verificación. Aún puedes aprobar (la solicitud sigue viva).'],
+['Biometría bloqueada','warn','(mismo mensaje anterior)','<b>Huella bloqueada por 30 s</b>Espera o usa el desbloqueo manual en el PC.'],
+['Sin biometría configurada','warn','«Configura biometría fuerte para guardar contraseñas.» / «…en Ajustes del emulador o dispositivo.»','<b>Activa una huella para continuar</b>Kpenv exige huella o rostro fuerte. · [Abrir Ajustes de seguridad]'],
+['Biometría cambió','warn','«La protección biométrica cambió… Elimina esta credencial…»','<b>Cambió tu huella o bloqueo de pantalla</b>Android invalidó la contraseña guardada. KDBX y emparejamiento intactos. · [Eliminar registro]'],
+['Operación en curso','info','«Hay otra operación pendiente.»','<b>Espera un momento</b>Termina la verificación en curso antes de empezar otra.'],
+['Contraseña ya registrada','info','«Ya existe; elimínala antes de registrar otra.»','<b>Esta bóveda ya está registrada</b>Para cambiar la contraseña, elimina el registro y vuelve a escanear. · [Ir a Bóvedas]'],
+['Contraseña muy larga','err','«Contraseña demasiado larga.»','<b>La contraseña es demasiado larga</b>Máximo 4096 bytes (error de campo junto al campo).'],
+['Guardada','ok','«Contraseña guardada con biometría.»','Snackbar: <b>«Finanzas» guardada con tu huella</b>'],
+['Registro eliminado','ok','«Contraseña eliminada. Escanea su QR de registro para actualizarla.»','Snackbar: <b>Registro de «Finanzas» eliminado</b>[Escanear QR]'],
+['Equipo eliminado','ok','«Autorización local eliminada. Revócala también en el PC.»','Snackbar: <b>PC-Oficina eliminado</b>Revoca este teléfono también en el PC.'],
+['Cámara denegada','err','«Se necesita permiso de cámara… Ajustes o pegar el contenido del QR.»','<b>Falta el permiso de cámara</b>Actívalo o pega el contenido del QR. · [Abrir Ajustes] [Pegar contenido]'],
+['Escaneo cancelado','info','«Escaneo cancelado. Puedes volver a abrir la cámara…»','Sin mensaje (el usuario ya sabe que canceló). Se mantiene la pantalla.'],
+['Salir de la app durante la operación','warn','«Operación cancelada al salir de la app.»','<b>Operación cancelada</b>Saliste de la app antes de terminar. No se envió nada.'],
+['Búsqueda falló','warn','«No se pudo buscar en esta red. Usa el QR como alternativa.»','<b>No pudimos buscar en esta red</b>Algunos routers lo bloquean. · [Buscar de nuevo] [Escanear QR]']
+].map(([a,k,o,n])=>`<tr><td>${a}</td><td><span class="tag ${k}">${{ok:'éxito',err:'error',warn:'aviso',info:'info',sec:'seguridad'}[k]}</span></td><td class="old">${o}</td><td class="new">${n}</td></tr>`).join('')}</table>
+<h2>8 · Reglas del sistema</h2><p>Para que cada mensaje nuevo salga consistente.</p>
+<div class="rules">
+<div class="card"><h4>Cuatro niveles</h4><ul><li><span class="tag ok">éxito</span> verde + ✓</li><li><span class="tag info">info / neutral</span> azul o gris + ℹ / ✕ (rechazo)</li><li><span class="tag warn">aviso</span> ámbar + reloj / ⚠ (recuperable)</li><li><span class="tag err">error</span> rojo + icono de causa</li><li><span class="tag sec">seguridad</span> violeta + escudo (identidad, revocación)</li></ul></div>
+<div class="card"><h4>Dónde aparece</h4><ul><li><b>Pantalla de resultado:</b> fin de una solicitud (aprobada, rechazada, vencida, fallida).</li><li><b>Banner inline:</b> error recuperable dentro del flujo (huella, QR).</li><li><b>Error de campo:</b> validación de contraseña.</li><li><b>Snackbar:</b> confirmación secundaria, 4 s, con acción.</li><li><b>Diálogo:</b> solo confirmaciones destructivas o cambios de seguridad.</li></ul></div>
+<div class="card"><h4>Tono y redacción</h4><ul><li>Título ≤ 6 palabras, sin punto final.</li><li>Siempre decir si se envió la contraseña.</li><li>Sin jerga (TLS, SPKI, pin, emulador, KDBX en títulos).</li><li>Tutear, voz activa, verbo concreto en el botón («Reintentar», no «Aceptar»).</li><li>No culpar al usuario.</li></ul></div>
+<div class="card"><h4>Accesibilidad</h4><ul><li>Icono + texto; el color nunca es el único indicador.</li><li>Resultados anunciados con <code>liveRegion</code> (assertive para error/seguridad).</li><li>Contraste ≥ 4.5:1 en ambos temas (tokens arriba).</li><li>Cuenta atrás: anunciar a 30, 10 y 5 s, no cada segundo.</li><li>Botones ≥ 48 dp; respetar «reducir animaciones».</li></ul></div>
+<div class="card"><h4>Tiempo</h4><ul><li>Anillo lineal que se vacía; ámbar a ≤10 s.</li><li>Resultados de éxito: auto-cierre opcional a 4 s.</li><li>Errores y avisos: permanecen hasta que se descartan.</li><li>Un único reloj (<code>elapsedRealtime</code>) para anillo, botón y vencimiento.</li></ul></div>
+<div class="card"><h4>Implicación técnica (para después)</h4><ul><li>Sustituir <code>status: String</code> por un modelo sellado <code>Outcome(kind, title, body, actions)</code>.</li><li>Distinguir causas en <code>catch</code> de <code>processQr</code> (timeout, handshake, mismatch, protocolo).</li><li>Mapear códigos de <code>BiometricPrompt</code> (LOCKOUT, USER_CANCELED, NO_BIOMETRICS).</li><li>Mover textos a <code>strings.xml</code> (hoy casi todos están en código).</li></ul></div>
+</div>`;
+const b=document.getElementById('theme');b.onclick=()=>{const d=document.body.classList.toggle('dark');document.documentElement.classList.toggle('dark',d);b.textContent=d?'Cambiar a modo claro':'Cambiar a modo oscuro'};
+</script></body></html>

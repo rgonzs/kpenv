@@ -99,7 +99,10 @@ fn requires_configured_key_file() {
 fn cli_reads_injects_and_runs_without_external_keepass_cli() {
     let (directory, path) = fixture();
     let db = path.to_str().unwrap();
-    let read = cli(&directory, &["read", "--db", db, "kp://Servers/Postgres"]);
+    let read = cli(
+        &directory,
+        &["read", "--db-path", db, "kp://Servers/Postgres"],
+    );
     assert!(
         read.status.success(),
         "{}",
@@ -113,7 +116,7 @@ fn cli_reads_injects_and_runs_without_external_keepass_cli() {
     .unwrap();
     let inject = cli(
         &directory,
-        &["inject", "--db", db, "-i", "template", "-o", "output"],
+        &["inject", "--db-path", db, "-i", "template", "-o", "output"],
     );
     assert!(
         inject.status.success(),
@@ -144,7 +147,7 @@ fn cli_reads_injects_and_runs_without_external_keepass_cli() {
             &directory,
             &[
                 "run",
-                "--db",
+                "--db-path",
                 db,
                 "--",
                 "/bin/sh",
@@ -178,9 +181,9 @@ fn plain_templates_and_env_files_do_not_require_database_credentials() {
 }
 
 #[test]
-fn config_round_trip_preserves_other_settings() {
+fn config_round_trip_creates_named_toml_profile() {
     let (directory, path) = fixture();
-    fs::write(directory.path().join("config"), "# existing\ncache = off\n").unwrap();
+
     assert!(
         cli(&directory, &["config", "set-db", path.to_str().unwrap()])
             .status
@@ -189,7 +192,7 @@ fn config_round_trip_preserves_other_settings() {
     assert!(
         fs::read_to_string(directory.path().join("config"))
             .unwrap()
-            .contains("cache = off")
+            .contains("[databases.personal]")
     );
     let read = cli(&directory, &["read", "kp://Servers/Postgres/username"]);
     assert!(read.status.success());
@@ -264,7 +267,7 @@ fn failed_resolution_does_not_replace_existing_output() {
         &directory,
         &[
             "inject",
-            "--db",
+            "--db-path",
             path.to_str().unwrap(),
             "-i",
             "template",
@@ -307,7 +310,7 @@ fn cli_supports_key_files_with_and_without_password() {
             .unwrap();
         let mut args = vec![
             "read",
-            "--db",
+            "--db-path",
             path.to_str().unwrap(),
             "--file-key",
             key_path.to_str().unwrap(),
@@ -356,4 +359,206 @@ fn challenge_response_factor_is_required_to_unlock() {
     let wrong =
         ChallengeResponseKey::LocalChallenge("ffffffffffffffffffffffffffffffffffffffff".into());
     assert!(Resolver::open_with_factors(&path, password(), None, Some(wrong)).is_err());
+}
+
+#[test]
+fn profiles_select_multiple_bases_and_explicit_path_overrides_environment() {
+    let (directory, path) = fixture();
+    let second = directory.path().join("second.kdbx");
+    let mut db = Database::new();
+    {
+        let mut root = db.root_mut();
+        let mut e = root.add_entry();
+        e.set_unprotected("Title", "Other");
+        e.set_protected("Password", "other-secret");
+    }
+    db.save(
+        &mut fs::File::create(&second).unwrap(),
+        DatabaseKey::new().with_password("other-password"),
+    )
+    .unwrap();
+    fs::write(directory.path().join("config"),format!("version = 1\ndefault_database = 'personal'\n[databases.personal]\nkdbx_path = '{}'\n[databases.work]\nkdbx_path = '{}'\n",path.display(),second.display())).unwrap();
+    assert_eq!(
+        cli(
+            &directory,
+            &["read", "--db", "personal", "kp://Servers/Postgres"]
+        )
+        .stdout,
+        b"test-secret\n"
+    );
+    let other = Command::new(env!("CARGO_BIN_EXE_kpenv"))
+        .env("KPENV_CONFIG", directory.path().join("config"))
+        .env("KPENV_PASSWORD", "other-password")
+        .args(["read", "--db", "work", "kp://Other"])
+        .output()
+        .unwrap();
+    assert!(
+        other.status.success(),
+        "{}",
+        String::from_utf8_lossy(&other.stderr)
+    );
+    assert_eq!(other.stdout, b"other-secret\n");
+    let unknown = cli(&directory, &["read", "--db", "missing", "kp://Entry"]);
+    assert!(!unknown.status.success());
+    let explicit = Command::new(env!("CARGO_BIN_EXE_kpenv"))
+        .env("KPENV_CONFIG", directory.path().join("config"))
+        .env("KPENV_DB", "missing")
+        .env("KPENV_PASSWORD", "fixture-password")
+        .arg("read")
+        .arg("--db-path")
+        .arg(&path)
+        .arg("kp://Servers/Postgres")
+        .output()
+        .unwrap();
+    assert!(explicit.status.success());
+}
+
+#[test]
+fn legacy_migration_is_explicit_and_preserves_private_backup() {
+    let (directory, path) = fixture();
+    let old = format!("# old\ndb = {}\n", path.display());
+    fs::write(directory.path().join("config"), &old).unwrap();
+    assert!(
+        !cli(&directory, &["read", "kp://Servers/Postgres"])
+            .status
+            .success()
+    );
+    let migrate = cli(&directory, &["config", "migrate", "--name", "personal"]);
+    assert!(
+        migrate.status.success(),
+        "{}",
+        String::from_utf8_lossy(&migrate.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(directory.path().join("config.legacy.bak")).unwrap(),
+        old
+    );
+    assert_eq!(
+        cli(&directory, &["read", "kp://Servers/Postgres"]).stdout,
+        b"test-secret\n"
+    );
+}
+
+#[test]
+fn invalid_toml_and_profile_policies_fail_before_secret_resolution() {
+    let (directory, path) = fixture();
+    for invalid in [
+        format!(
+            "version = 2\n[databases.personal]\nkdbx_path = '{}'\n",
+            path.display()
+        ),
+        format!(
+            "version = 1\n[defaults]\nkey_path = 'unexpected'\n[databases.personal]\nkdbx_path = '{}'\n",
+            path.display()
+        ),
+        format!(
+            "version = 1\n[databases.personal]\nkdbx_path = '{}'\nmobile_timeout = 0\n",
+            path.display()
+        ),
+        format!(
+            "version = 1\n[databases.personal]\nkdbx_path = '{}'\nyubikey_serial = 1\n",
+            path.display()
+        ),
+    ] {
+        fs::write(directory.path().join("config"), invalid).unwrap();
+        let result = cli(
+            &directory,
+            &["read", "--db", "personal", "kp://Servers/Postgres"],
+        );
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[test]
+fn profile_key_file_without_password_needs_no_cli_factor_arguments() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("vault.kdbx");
+    let key_path = directory.path().join("local.key");
+    let key = [9u8; 32];
+    fs::write(&key_path, key).unwrap();
+    let mut db = Database::new();
+    {
+        let mut root = db.root_mut();
+        let mut e = root.add_entry();
+        e.set_unprotected("Title", "Entry");
+        e.set_protected("Password", "profile-secret");
+    }
+    db.save(
+        &mut fs::File::create(&path).unwrap(),
+        DatabaseKey::new()
+            .with_keyfile(&mut key.as_slice())
+            .unwrap(),
+    )
+    .unwrap();
+    fs::write(directory.path().join("config"),"version = 1\ndefault_database = 'keyed'\n[databases.keyed]\nkdbx_path = 'vault.kdbx'\nkey_path = 'local.key'\nno_password = true\n").unwrap();
+    let result = cli(&directory, &["read", "kp://Entry"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"profile-secret\n");
+}
+
+#[test]
+fn password_environment_bypasses_mobile_and_lan_configuration() {
+    let (directory, path) = fixture();
+    fs::write(directory.path().join("config"),format!("version = 1\ndefault_database = 'personal'\n[defaults]\nunlock = 'mobile-first'\n[databases.personal]\nkdbx_path = '{}'\n",path.display())).unwrap();
+    let result = cli(&directory, &["read", "kp://Servers/Postgres"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"test-secret\n");
+}
+
+#[test]
+fn registration_can_export_private_black_on_white_svg() {
+    let (directory, path) = fixture();
+    assert!(
+        cli(&directory, &["config", "set-db", path.to_str().unwrap()])
+            .status
+            .success()
+    );
+    assert!(cli(&directory, &["mobile", "list"]).status.success());
+    let identity = directory.path().join("mobile/identity.json");
+    let mut state: serde_json::Value =
+        serde_json::from_slice(&fs::read(&identity).unwrap()).unwrap();
+    let device = "a".repeat(64);
+    state["peers"][&device] = serde_json::json!({"label":"Disposable fixture"});
+    kpenv::write_private(&identity, &serde_json::to_vec(&state).unwrap()).unwrap();
+    let image = directory.path().join("registration.svg");
+    let result = cli(
+        &directory,
+        &[
+            "mobile",
+            "register",
+            "--db",
+            "personal",
+            "--device",
+            &device,
+            "--qr-output",
+            image.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(result.stdout.is_empty());
+    let svg = fs::read_to_string(&image).unwrap();
+    assert!(svg.contains("http://www.w3.org/2000/svg"));
+    assert!(svg.contains("#000000") && svg.contains("#ffffff"));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains('█'));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(image).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
 }

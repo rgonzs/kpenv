@@ -6,6 +6,15 @@ Resolve `kp://` references directly from KeePass KDBX databases using [keepass-r
 
 The Rust core supports `read`, `inject`, `run`, database configuration, key files, and YubiKey challenge-response. The original Go implementation and browser experiment are preserved in `legacy/`. Each command resolves its references in a temporary protected process running the same executable.
 
+## Profiles and mobile unlock
+
+The CLI supports named TOML profiles and foreground mDNS discovery and direct LAN password delivery from the
+Kotlin Multiplatform Android companion. See [mobile setup](docs/MOBILE.md),
+[the staged plan](PLAN.md) and [the wire contract](docs/protocol/PROTOCOL.md).
+The implementation is a preview; iOS and physical-device validation remain pending.
+`kpenv mobile pair` automatically selects a single eligible LAN interface; use
+`--bind` to resolve ambiguity or pin an address.
+
 ## Build
 
 Install a current stable Rust toolchain, then run:
@@ -22,12 +31,50 @@ GitHub Actions also builds an optimized binary for each runner after its checks 
 
 ## Database and credentials
 
-Database selection: `--db`, then `KPENV_DB`, then `db = /path/to/database.kdbx` in `~/.config/kpenv/config`. Set `KPENV_CONFIG` to use a different configuration file. Paths support a leading `~/`; environment-variable interpolation inside paths is not supported.
+Select a named profile using `--db personal`, `KPENV_DB=personal`, or
+`default_database` in `~/.config/kpenv/config`. Use `KPENV_CONFIG` for another
+configuration file. Open a path without a profile using `--db-path` or
+`KPENV_DB_PATH`. Explicit CLI selection overrides environment selection;
+`KPENV_DB` and `KPENV_DB_PATH` conflict when both are otherwise effective.
 
 ```sh
-kpenv config set-db ~/secrets.kdbx
+kpenv config set-db ~/secrets.kdbx --name personal
 kpenv config show
+kpenv read --db personal kp://Group/Entry
+kpenv read --db-path ./other.kdbx kp://Group/Entry
 ```
+
+The configuration is versioned TOML. Existing `db = ...` configuration requires
+`kpenv config migrate --name personal`, which creates a private `.legacy.bak`
+backup and refuses unknown settings. Existing scripts using `--db <file>` must
+switch to `--db-path <file>`; profile names are never guessed as filesystem paths.
+Profile paths are relative to the configuration directory and support initial
+`~/`. Direct CLI paths are relative to the current directory. Environment-variable
+interpolation in paths is not supported.
+
+```toml
+version = 1
+default_database = "personal"
+
+[defaults]
+unlock = "manual"
+mobile_timeout = 60
+
+[databases.personal]
+kdbx_path = "~/secrets.kdbx"
+# key_path = "~/secrets.key"
+# yubikey_slot = 2
+# yubikey_serial = 12345678
+```
+
+Factors belong to each profile. Option precedence is CLI > environment > profile >
+policy defaults > built-in defaults. `--unlock manual` bypasses mobile;
+`--unlock mobile-first` (or `KPENV_UNLOCK`) enables mobile waiting for a registered
+profile. `--mobile-timeout` / `KPENV_MOBILE_TIMEOUT` overrides the wait (1..300
+seconds). `KPENV_PASSWORD`, when present, always supplies the password directly.
+Mobile timeout/unavailability falls back to terminal input; explicit rejection or
+an authentication/protocol violation cancels. Without a terminal, fallback fails
+with a clear error. No factors are silently omitted.
 
 The master password is read without echo from the terminal. `KPENV_PASSWORD` is also accepted for automation; it is excluded from the environment of commands launched by `run`. An env file cannot define that variable. An optional key file is selected with `--key-file` (alias `--file-key`) or `KPENV_KEYFILE`. Use `--no-password` for databases whose credentials do not include a password; this requires a key file. An empty `KPENV_PASSWORD` supplies an empty password factor, which is different from omitting the password factor.
 
@@ -37,16 +84,16 @@ These options work with `read`, `inject`, and `run`:
 
 ```sh
 # Password plus key file (prompts for the password).
-kpenv read --db secrets.kdbx --key-file database.key kp://Group/Entry
+kpenv read --db-path secrets.kdbx --key-file database.key kp://Group/Entry
 
 # Key file without a password factor.
-kpenv read --db secrets.kdbx --key-file database.key --no-password kp://Group/Entry
+kpenv read --db-path secrets.kdbx --key-file database.key --no-password kp://Group/Entry
 
 # Password plus a YubiKey configured for HMAC-SHA1 challenge-response.
-kpenv read --db secrets.kdbx --yubikey-slot 2 kp://Group/Entry
+kpenv read --db-path secrets.kdbx --yubikey-slot 2 kp://Group/Entry
 
 # All three factors; select a device explicitly when multiple keys are attached.
-kpenv run --db secrets.kdbx --key-file database.key \
+kpenv run --db-path secrets.kdbx --key-file database.key \
   --yubikey-slot 2 --yubikey-serial 12345678 --env-file .env -- ./my-app
 ```
 
@@ -97,7 +144,7 @@ On Unix, `run` replaces itself with the target process, preserving signal and ex
 
 Commands that need secrets start the same executable in the internal `__resolve` mode with private stdin/stdout pipes. That worker applies OS protections before reading the request or acquiring credentials. It opens the database once, resolves the requested batch, sends only those values, and terminates. The parent waits for termination before returning output or executing the target command. Commands with no references do not start a worker.
 
-The master password is prompted for inside the worker, directly from the terminal, without echo. It is never passed in arguments, included in the request protocol, or sent back to the parent. `KPENV_PASSWORD` is an exception to isolation from the parent: when supplied externally, the operating system already places it in the CLI's environment before either process starts. It is still removed from the target command's environment. Prefer the terminal prompt for local use.
+The master password is acquired inside the worker, either from the terminal without echo or from the paired mobile over TLS. It is never passed in arguments, included in the private parent/worker request protocol, or sent back to the parent. `KPENV_PASSWORD` is an exception to isolation from the parent: when supplied externally, the operating system already places it in the CLI's environment before either process starts. It is still removed from the target command's environment. Prefer the terminal prompt for local use.
 
 | Platform | Worker protections |
 | --- | --- |

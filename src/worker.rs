@@ -26,6 +26,8 @@ pub struct ResolveRequest {
     pub no_password: bool,
     pub yubikey_slot: Option<u8>,
     pub yubikey_serial: Option<u32>,
+    #[serde(default)]
+    pub mobile: Option<crate::config::MobileOptions>,
     pub references: Vec<String>,
 }
 
@@ -44,6 +46,12 @@ impl ResolveRequest {
         {
             bail!("invalid YubiKey selection")
         }
+        if let Some(m) = &self.mobile {
+            m.validate()?;
+            if self.no_password {
+                bail!("mobile unlock conflicts with no_password")
+            }
+        }
         for reference in &self.references {
             if reference.len() > 4096 {
                 bail!("reference is too long")
@@ -58,6 +66,7 @@ impl ResolveRequest {
 #[serde(tag = "result", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkerResponse {
     Ready { protections: ProtectionReport },
+    MobileEndpoint { endpoint: crate::mobile::Endpoint },
     Values { values: Values },
     Error { message: String },
 }
@@ -103,7 +112,13 @@ pub struct Resolution {
     pub protections: ProtectionReport,
 }
 
-pub fn resolve(mut request: ResolveRequest) -> Result<Resolution> {
+pub fn resolve(request: ResolveRequest) -> Result<Resolution> {
+    resolve_with_qr_output(request, None)
+}
+pub fn resolve_with_qr_output(
+    mut request: ResolveRequest,
+    qr_output: Option<&std::path::Path>,
+) -> Result<Resolution> {
     request.references = request
         .references
         .into_iter()
@@ -143,8 +158,18 @@ pub fn resolve(mut request: ResolveRequest) -> Result<Resolution> {
     };
     send_frame(&mut input, &request)?;
     drop(input);
-    let response =
-        receive_frame(&mut output).context("protected resolver terminated unexpectedly")?;
+    let response = loop {
+        let response =
+            receive_frame(&mut output).context("protected resolver terminated unexpectedly")?;
+        if let WorkerResponse::MobileEndpoint { endpoint } = response {
+            eprintln!(
+                "Waiting for paired mobile approval. Open Android to find this request, or scan the connection QR:"
+            );
+            crate::mobile::display_to(&endpoint, qr_output)?;
+        } else {
+            break response;
+        }
+    };
     let status = child.child.wait()?;
     child.waited = true;
     match response {
@@ -162,16 +187,62 @@ pub fn resolve(mut request: ResolveRequest) -> Result<Resolution> {
     }
 }
 
-fn resolve_inside(request: ResolveRequest) -> Result<Values> {
+fn terminal_available() -> bool {
+    #[cfg(unix)]
+    {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+            .is_ok()
+    }
+    #[cfg(windows)]
+    {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("CONIN$")
+            .is_ok()
+    }
+}
+fn manual_password() -> Result<String> {
+    if !terminal_available() {
+        bail!(
+            "no terminal available for password fallback; unlock manually in a terminal or provide KPENV_PASSWORD"
+        )
+    }
+    rpassword::prompt_password("Master password: ").context("could not read master password")
+}
+
+fn resolve_inside(request: ResolveRequest, output: &mut impl Write) -> Result<Values> {
     request.validate()?;
+    let mut remote_used = false;
     let password = if request.no_password {
         None
     } else {
-        Some(Zeroizing::new(match std::env::var("KPENV_PASSWORD") {
-            Ok(password) => password,
-            Err(std::env::VarError::NotPresent) => rpassword::prompt_password("Master password: ")?,
+        Some(match std::env::var("KPENV_PASSWORD") {
+            Ok(password) => Zeroizing::new(password),
+            Err(std::env::VarError::NotPresent) => {
+                let remote = request
+                    .mobile
+                    .as_ref()
+                    .map(|m| {
+                        crate::mobile::receive(m, |endpoint| {
+                            send_frame(output, &WorkerResponse::MobileEndpoint { endpoint })
+                        })
+                    })
+                    .transpose()?
+                    .flatten();
+                match remote {
+                    Some(password) => {
+                        remote_used = true;
+                        password
+                    }
+                    None => Zeroizing::new(manual_password()?),
+                }
+            }
             Err(error) => return Err(error).context("KPENV_PASSWORD must be valid UTF-8"),
-        }))
+        })
     };
     let challenge = request
         .yubikey_slot
@@ -188,12 +259,24 @@ fn resolve_inside(request: ResolveRequest) -> Result<Values> {
             ))
         })
         .transpose()?;
-    let resolver = Resolver::open_with_factors(
+    let resolver = match Resolver::open_with_factors(
         &request.database,
         password,
         request.key_file.as_deref(),
-        challenge,
-    )?;
+        challenge.clone(),
+    ) {
+        Ok(resolver) => resolver,
+        Err(_) if remote_used && terminal_available() => {
+            eprintln!("Could not open KDBX with the supplied factors. Try the password manually.");
+            Resolver::open_with_factors(
+                &request.database,
+                Some(Zeroizing::new(manual_password()?)),
+                request.key_file.as_deref(),
+                challenge,
+            )?
+        }
+        Err(error) => return Err(error),
+    };
     let mut values = Values::new();
     for reference in request.references {
         values.insert(
@@ -212,7 +295,7 @@ fn serve(
     let protections = protect()?;
     send_frame(output, &WorkerResponse::Ready { protections })?;
     let request = receive_frame(input)?;
-    let values = resolve_inside(request)?;
+    let values = resolve_inside(request, output)?;
     send_frame(output, &WorkerResponse::Values { values })?;
     Ok(())
 }
@@ -282,6 +365,7 @@ mod tests {
             no_password: true,
             yubikey_slot: None,
             yubikey_serial: None,
+            mobile: None,
             references: vec!["kp://Entry".into()],
         };
         assert!(request.validate().is_err());

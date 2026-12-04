@@ -1,0 +1,9 @@
+<resources>
+    <string name="biometric_changed_title">La protección biométrica cambió</string>
+    <string name="biometric_changed_message">La clave de esta contraseña quedó invalidada. La contraseña guardada ya no puede utilizarse. Elimínala y vuelve a registrarla para continuar. Se conservará el emparejamiento con el PC y no se modificará tu archivo KDBX.</string>
+    <string name="biometric_credential_invalidated">La protección biométrica cambió. Elimina esta credencial y vuelve a registrarla.</string>
+    <string name="biometric_delete_credential">Eliminar credencial</string>
+    <string name="cancel">Cancelar</string>
+    <string name="biometric_credential_removed">Credencial eliminada. Escanea el QR de registro de esta bóveda para volver a guardar su contraseña.</string>
+    <string name="biometric_credential_remove_failed">No se pudo eliminar la credencial. Inténtalo nuevamente.</string>
+</resources>

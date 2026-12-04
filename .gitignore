@@ -6,6 +6,7 @@
 *.kdbx
 *.key
 *.keyx
+/prueba.svg
 .env
 .env.*
 *.env
@@ -24,3 +25,14 @@ xcuserdata/
 *.xcuserstate
 __pycache__/
 *.py[cod]
+
+# Kotlin Multiplatform / Android
+mobile/.gradle/
+mobile/.kotlin/
+mobile/**/build/
+mobile/local.properties
+mobile/.idea/
+
+# PC TLS identity (when KPENV_CONFIG points inside this workspace)
+**/mobile/identity.json
+**/mobile/state.lock

@@ -1,6 +1,9 @@
 pub mod config;
+pub mod discovery;
 pub mod envfile;
 pub mod hardening;
+pub mod mobile;
+pub mod protocol;
 pub mod reference;
 pub mod resolver;
 pub mod worker;

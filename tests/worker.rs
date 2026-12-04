@@ -34,6 +34,7 @@ fn fixture() -> (TempDir, ResolveRequest) {
             no_password: false,
             yubikey_slot: None,
             yubikey_serial: None,
+            mobile: None,
             references: vec!["kp://Entry".into(), "kp://Entry/username".into()],
         },
     )
@@ -96,7 +97,7 @@ fn inject_from_stdin_resolves_through_the_worker() {
     use std::io::Write;
     let (_directory, request) = fixture();
     let mut child = command()
-        .args(["inject", "--db"])
+        .args(["inject", "--db-path"])
         .arg(&request.database)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -126,7 +127,7 @@ fn invalid_batch_does_not_produce_partial_values_or_replace_output() {
     fs::write(&output, "original").unwrap();
     let result = command()
         .arg("inject")
-        .arg("--db")
+        .arg("--db-path")
         .arg(&request.database)
         .arg("-i")
         .arg(&template)
@@ -175,7 +176,7 @@ fn run_does_not_inherit_worker_resource_limits() {
     assert!(baseline.status.success());
     let mut run = command();
     run.arg("run")
-        .arg("--db")
+        .arg("--db-path")
         .arg(&request.database)
         .arg("--env-file")
         .arg(env_file)
@@ -201,7 +202,7 @@ fn run_preserves_windows_child_exit_code_and_removes_master_password() {
     let (directory, request) = fixture();
     let env_file = directory.path().join("test.env");
     fs::write(&env_file, "PASSWORD=kp://Entry\n").unwrap();
-    let output = command().arg("run").arg("--db").arg(&request.database).arg("--env-file").arg(env_file)
+    let output = command().arg("run").arg("--db-path").arg(&request.database).arg("--env-file").arg(env_file)
         .args(["--", "cmd.exe", "/D", "/C", "if defined KPENV_PASSWORD (exit /b 1) else if not \"%PASSWORD%\"==\"worker-secret\" (exit /b 2) else (exit /b 23)"])
         .output().unwrap();
     assert_eq!(
